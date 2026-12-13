@@ -1,6 +1,6 @@
 {
     "name": "@making-sense/antlr4ng",
-    "version": "3.0.16",
+    "version": "3.0.17",
     "description": "Alternative JavaScript/TypeScript runtime for ANTLR4",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
