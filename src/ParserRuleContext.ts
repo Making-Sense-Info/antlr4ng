@@ -78,7 +78,7 @@ export class ParserRuleContext implements ParseTree {
      * For the special case of parsers, we use the subclass
      * ParserRuleContext.
      */
-    public constructor(parent: ParserRuleContext | null, invokingStateNumber: number = -1) {
+    public constructor(parent: ParserRuleContext | null, invokingStateNumber = -1) {
         this.parent = parent;
         this.invokingState = invokingStateNumber;
     }
@@ -92,22 +92,22 @@ export class ParserRuleContext implements ParseTree {
         this.stop = ctx.stop;
 
         // Copy any error nodes to alt label node.s
-        if (ctx.children) {
-            // Reset parent pointer for any error nodes.
-            ctx.children.forEach((child) => {
-                if (child instanceof ErrorNode) {
-                    this.children.push(child);
-                    child.parent = this;
-                }
-            });
-        }
+        // Reset parent pointer for any error nodes.
+        ctx.children.forEach((child) => {
+            if (child instanceof ErrorNode) {
+                this.children.push(child);
+                child.parent = this;
+            }
+        });
     }
 
     // Double dispatch methods for listeners
     public enterRule(_listener: ParseTreeListener): void {
+        // intentionally empty
     }
 
     public exitRule(_listener: ParseTreeListener): void {
+        // intentionally empty
     }
 
     public addChild(child: ParserRuleContext): ParserRuleContext {
@@ -141,8 +141,8 @@ export class ParserRuleContext implements ParseTree {
     }
 
     public getChild(i: number): ParseTree | null;
-    public getChild<T extends ParseTree>(i: number, type: new (...args: unknown[]) => T): T | null;
-    public getChild<T extends ParseTree>(i: number, type?: new (...args: unknown[]) => T): T | null {
+    public getChild<T extends ParseTree>(i: number, type: new (...args: never[]) => T): T | null;
+    public getChild<T extends ParseTree>(i: number, type?: new (...args: never[]) => T): T | null {
         if (i < 0 || i >= this.children.length) {
             return null;
         }
@@ -171,7 +171,7 @@ export class ParserRuleContext implements ParseTree {
 
         for (const child of this.children) {
             if ("symbol" in child) {
-                if ((child as TerminalNode).symbol?.type === ttype) {
+                if ((child as TerminalNode).symbol.type === ttype) {
                     if (i === 0) {
                         return child as TerminalNode;
                     } else {
@@ -185,11 +185,11 @@ export class ParserRuleContext implements ParseTree {
     }
 
     public getTokens(ttype: number): TerminalNode[] {
-        const tokens = [];
+        const tokens: TerminalNode[] = [];
         for (const child of this.children) {
-            if ("symbol" in child) {
-                if ((child as TerminalNode).symbol?.type === ttype) {
-                    tokens.push(child as TerminalNode);
+            if (child instanceof TerminalNode) {
+                if (child.symbol.type === ttype) {
+                    tokens.push(child);
                 }
             }
         }
@@ -198,14 +198,14 @@ export class ParserRuleContext implements ParseTree {
     }
 
     // XXX: base the child type selection on the rule index, not the class.
-    public getRuleContext<T extends ParserRuleContext, Args extends unknown[]>(index: number,
-        ctxType: new (...args: Args) => T): T | null {
+    public getRuleContext<T extends ParserRuleContext>(index: number,
+        ctxType: new (...args: never[]) => T): T | null {
         return this.getChild<T>(index, ctxType);
     }
 
     // XXX: base the child type selection on the rule index, not the class.
-    public getRuleContexts<T extends ParserRuleContext, Args extends unknown[]>(
-        ctxType: new (...args: Args) => T): T[] {
+    public getRuleContexts<T extends ParserRuleContext>(
+        ctxType: new (...args: never[]) => T): T[] {
         const contexts = [];
         for (const child of this.children) {
             if (child instanceof ctxType) {
@@ -295,6 +295,7 @@ export class ParserRuleContext implements ParseTree {
      * option contextSuperClass.
      */
     public setAltNumber(_altNumber: number): void {
+        // intentionally empty
     }
 
     public accept<T>(visitor: ParseTreeVisitor<T>): T | null {

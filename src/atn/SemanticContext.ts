@@ -4,7 +4,7 @@
 * can be found in the LICENSE.txt file in the project root.
 */
 
-/* eslint-disable max-classes-per-file, jsdoc/require-jsdoc, jsdoc/require-param, jsdoc/require-returns */
+/* eslint-disable jsdoc/require-param, jsdoc/require-returns */
 
 import { Recognizer } from "../Recognizer.js";
 import { ParserRuleContext } from "../ParserRuleContext.js";
@@ -70,6 +70,12 @@ export abstract class SemanticContext implements IComparable {
             if (context instanceof SemanticContext.PrecedencePredicate) {
                 result.push(context);
             }
+        }
+
+        // Like in Java, the collected predicates are removed from the set: only the one with the lowest precedence is
+        // added back by the caller.
+        for (const context of result) {
+            set.remove(context);
         }
 
         return result;
@@ -147,11 +153,12 @@ class AND extends SemanticContext {
         if (precedencePredicates.length > 0) {
             // interested in the transition with the lowest precedence
             let reduced: SemanticContext.PrecedencePredicate | null = null;
-            precedencePredicates.forEach((p) => {
+            for (const p of precedencePredicates) {
                 if (reduced === null || p.precedence < reduced.precedence) {
                     reduced = p;
                 }
-            });
+            }
+
             if (reduced) {
                 operands.add(reduced);
             }
@@ -185,11 +192,10 @@ class AND extends SemanticContext {
     }
 
     /**
-     * {@inheritDoc}
-     *
-     *
      * The evaluation of predicates by this context is short-circuiting, but
      * unordered.
+     *
+     * @inheritDoc
      */
     public evaluate<T extends ATNSimulator>(parser: Recognizer<T>,
         parserCallStack: ParserRuleContext): boolean {
@@ -235,7 +241,9 @@ class AND extends SemanticContext {
     }
 
     public override toString(): string {
-        const s = this.operands.map((o) => { return o.toString(); });
+        const s = this.operands.map((o) => {
+            return o.toString();
+        });
 
         return (s.length > 3 ? s.slice(3) : s).join("&&");
     }
@@ -350,7 +358,9 @@ class OR extends SemanticContext {
     }
 
     public override toString() {
-        const s = this.operands.map((o) => { return o.toString(); });
+        const s = this.operands.map((o) => {
+            return o.toString();
+        });
 
         return (s.length > 3 ? s.slice(3) : s).join("||");
     }

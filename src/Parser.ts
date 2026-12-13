@@ -4,7 +4,7 @@
  * can be found in the LICENSE.txt file in the project root.
  */
 
-/* eslint-disable jsdoc/require-returns, jsdoc/require-param, no-underscore-dangle */
+/* eslint-disable jsdoc/require-returns, jsdoc/require-param */
 
 import { Token } from "./Token.js";
 import { TerminalNode } from "./tree/TerminalNode.js";
@@ -126,26 +126,24 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
         this.setTrace(false);
         this.precedenceStack = [];
         this.precedenceStack.push(0);
-        if (this.interpreter) {
-            this.interpreter.reset();
-        }
+        this.interpreter.reset();
     }
 
     /**
      * Match current input symbol against `ttype`. If the symbol type
-     * matches, {@link ANTLRErrorStrategy//reportMatch} and {@link consume} are
+     * matches, {@link ANTLRErrorStrategy.reportMatch} and {@link consume} are
      * called to complete the match process.
      *
      * If the symbol type does not match,
-     * {@link ANTLRErrorStrategy//recoverInline} is called on the current error
+     * {@link ANTLRErrorStrategy.recoverInline} is called on the current error
      * strategy to attempt recovery. If {@link buildParseTree} is
      * `true` and the token index of the symbol returned by
-     * {@link ANTLRErrorStrategy//recoverInline} is -1, the symbol is added to
-     * the parse tree by calling {@link ParserRuleContext//addErrorNode}.
+     * {@link ANTLRErrorStrategy.recoverInline} is -1, the symbol is added to
+     * the parse tree by calling {@link ParserRuleContext.addErrorNode}.
      *
      * @param ttype the token type to match
      * @returns the matched symbol
-     * @throws RecognitionException if the current input symbol did not match
+     * @throws {RecognitionException} if the current input symbol did not match
      * `ttype` and the error strategy could not recover from the
      * mismatched symbol
      */
@@ -173,18 +171,18 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
 
     /**
      * Match current input symbol as a wildcard. If the symbol type matches
-     * (i.e. has a value greater than 0), {@link ANTLRErrorStrategy//reportMatch}
+     * (i.e. has a value greater than 0), {@link ANTLRErrorStrategy.reportMatch}
      * and {@link consume} are called to complete the match process.
      *
      * If the symbol type does not match,
-     * {@link ANTLRErrorStrategy//recoverInline} is called on the current error
+     * {@link ANTLRErrorStrategy.recoverInline} is called on the current error
      * strategy to attempt recovery. If {@link buildParseTree} is
      * `true` and the token index of the symbol returned by
-     * {@link ANTLRErrorStrategy//recoverInline} is -1, the symbol is added to
-     * the parse tree by calling {@link ParserRuleContext//addErrorNode}.
+     * {@link ANTLRErrorStrategy.recoverInline} is -1, the symbol is added to
+     * the parse tree by calling {@link ParserRuleContext.addErrorNode}.
      *
      * @returns the matched symbol
-     * @throws RecognitionException if the current input symbol did not match
+     * @throws {RecognitionException} if the current input symbol did not match
      * a wildcard and the error strategy could not recover from the mismatched
      * symbol
      */
@@ -217,7 +215,7 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
      * limited to left-recursion removal, automated left-factoring, and
      * optimized code generation), calls to listener methods during the parse
      * may differ substantially from calls made by
-     * {@link ParseTreeWalker//DEFAULT} used after the parse is complete. In
+     * {@link ParseTreeWalker.DEFAULT} used after the parse is complete. In
      * particular, rule entry and exit events may occur in a different order
      * during the parse than after the parser. In addition, calls to certain
      * rule entry methods may be omitted.
@@ -235,15 +233,10 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
      *
      * @param listener the listener to add
      *
-     * @throws NullPointerException if {@code} listener is `null`
+     * @throws {NullPointerException} if `listener` is `null`
      */
     public addParseListener(listener: ParseTreeListener): void {
-        if (listener === null) {
-            throw new Error("listener");
-        }
-        if (this.parseListeners === null) {
-            this.parseListeners = [];
-        }
+        this.parseListeners ??= [];
         this.parseListeners.push(listener);
     }
 
@@ -286,7 +279,7 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
     /**
      * Notify any parse listeners of an exit rule event.
      *
-     * @see //addParseListener
+     * @see {@link Parser.addParseListener}
      */
     public triggerExitRuleEvent(): void {
         if (this.parseListeners !== null) {
@@ -321,11 +314,9 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
      */
     public compileParseTreePattern(pattern: string, patternRuleIndex: number, lexer?: Lexer): ParseTreePattern {
         if (!lexer) {
-            if (this.tokenStream !== null) {
-                const tokenSource = this.tokenStream.tokenSource;
-                if (tokenSource instanceof Lexer) {
-                    lexer = tokenSource;
-                }
+            const tokenSource = this.#inputStream.tokenSource;
+            if (tokenSource instanceof Lexer) {
+                lexer = tokenSource;
             }
         }
 
@@ -342,14 +333,11 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
      * The ATN with bypass alternatives is expensive to create so we create it
      * lazily.
      *
-     * @throws UnsupportedOperationException if the current parser does not
+     * @throws {UnsupportedOperationException} if the current parser does not
      * implement the {@link getSerializedATN()} method.
      */
     public getATNWithBypassAlts(): ATN {
         const serializedAtn = this.serializedATN;
-        if (serializedAtn === null) {
-            throw new Error("The current parser does not support an ATN with bypass alternatives.");
-        }
 
         if (this.bypassAltsAtnCache !== null) {
             return this.bypassAltsAtnCache;
@@ -398,9 +386,7 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
     public notifyErrorListeners(msg: string, offendingToken: Token | null, err: RecognitionException | null): void {
         offendingToken = offendingToken ?? null;
         err = err ?? null;
-        if (offendingToken === null) {
-            offendingToken = this.getCurrentToken();
-        }
+        offendingToken ??= this.getCurrentToken();
         this.syntaxErrors += 1;
         const line = offendingToken.line;
         const column = offendingToken.column;
@@ -420,12 +406,12 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
      * ```
      *
      * If the parser is not in error recovery mode, the consumed symbol is added
-     * to the parse tree using {@link ParserRuleContext//addChild(Token)}, and
-     * {@link ParseTreeListener//visitTerminal} is called on any parse listeners.
+     * to the parse tree using {@link ParserRuleContext.addChild(Token)}, and
+     * {@link ParseTreeListener.visitTerminal} is called on any parse listeners.
      * If the parser *is* in error recovery mode, the consumed symbol is
      * added to the parse tree using
-     * {@link ParserRuleContext//addErrorNode(Token)}, and
-     * {@link ParseTreeListener//visitErrorNode} is called on any parse
+     * {@link ParserRuleContext.addErrorNode(Token)}, and
+     * {@link ParseTreeListener.visitErrorNode} is called on any parse
      * listeners.
      */
     public consume(): Token {
@@ -545,10 +531,11 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
     public unrollRecursionContexts(parent: ParserRuleContext | null): void {
         this.precedenceStack.pop();
         this.context!.stop = this.inputStream.LT(-1);
-        const retCtx = this.context!; // save current ctx (return value)
-        // unroll so _ctx is as it was before call to recursive method
+        const retCtx = this.context!; // Save current ctx (return value).
+
+        // Unroll so _ctx is as it was before call to recursive method.
         const parseListeners = this.getParseListeners();
-        if (parseListeners !== null && parseListeners.length > 0) {
+        if (parseListeners.length > 0) {
             while (this.context !== parent) {
                 this.triggerExitRuleEvent();
                 this.context = this.context!.parent;
@@ -598,7 +585,7 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
     public isExpectedToken(symbol: number): boolean {
         const atn = this.interpreter.atn;
         let ctx = this.context;
-        const s = atn.states[this.state]!;
+        const s = atn.getState(this.state);
         let following = atn.nextTokens(s);
         if (following.contains(symbol)) {
             return true;
@@ -607,9 +594,13 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
             return false;
         }
         while (ctx !== null && ctx.invokingState >= 0 && following.contains(Token.EPSILON)) {
-            const invokingState = atn.states[ctx.invokingState]!;
-            const rt = invokingState.transitions[0] as RuleTransition;
-            following = atn.nextTokens(rt.followState);
+            const invokingState = atn.getState(ctx.invokingState);
+            const invokingTransition = invokingState.transitions[0];
+            if (!(invokingTransition instanceof RuleTransition)) {
+                throw new Error("Expected a rule transition for the invoking state.");
+            }
+
+            following = atn.nextTokens(invokingTransition.followState);
             if (following.contains(symbol)) {
                 return true;
             }
@@ -635,7 +626,7 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
 
     public getExpectedTokensWithinCurrentRule(): IntervalSet {
         const atn = this.interpreter.atn;
-        const s = atn.states[this.state]!;
+        const s = atn.getState(this.state);
 
         return atn.nextTokens(s);
     }
@@ -655,9 +646,7 @@ export abstract class Parser extends Recognizer<ParserATNSimulator> {
      */
     public getRuleInvocationStack(p?: ParserRuleContext | null): string[] {
         p = p ?? null;
-        if (p === null) {
-            p = this.context;
-        }
+        p ??= this.context;
 
         const stack = [];
         while (p !== null) {

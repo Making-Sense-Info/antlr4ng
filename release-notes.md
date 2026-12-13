@@ -1,7 +1,8 @@
 <p align="center">
-<img src="https://raw.githubusercontent.com/mike-lischke/mike-lischke/master/images/antlr-ng.svg" title="ANTLR Next Generation" alt="antlr-ng the parser generator" height="200"/><br/>
-<label style="font-size: 120%">Part of the Next Generation ANTLR Project</label>
+<img src="https://raw.githubusercontent.com/antlr-ng/antlr-ng/main/docs/antlr-ng-logo1.svg" title="ANTLR Next Generation" alt="antlr-ng the parser generator" height="200"/><br/>
+<label style="font-size: 90%">Part of the Next Generation ANTLR Project</label>
 </p>
+<hr />
 
 # TypeScript Runtime for antlr-ng and ANTLR4 - Release Notes
 
@@ -9,7 +10,7 @@ Note: the previously used peer dependency `antlr4ng-cli` is no longer used and h
 
 ## 3.0.16
 
-- The tests now use the antlr-ng package instead of antlr4ng-cli.
+- Upgraded dev dependencies.
 - Also fixed a bug in `ATNState` where when a transition was added also another transition was removed erroneously.
 
 ## 3.0.15

@@ -4,12 +4,11 @@
  * can be found in the LICENSE.txt file in the project root.
  */
 
-/* eslint-disable @typescript-eslint/naming-convention, no-underscore-dangle, jsdoc/require-returns */
+/* eslint-disable @typescript-eslint/naming-convention, jsdoc/require-returns */
 /* eslint-disable jsdoc/require-param */
 
 import { NoViableAltException } from "../NoViableAltException.js";
 import { Token } from "../Token.js";
-import { Vocabulary } from "../Vocabulary.js";
 import { DFAState } from "../dfa/DFAState.js";
 import { BitSet } from "../misc/BitSet.js";
 import { HashSet } from "../misc/HashSet.js";
@@ -41,12 +40,12 @@ import { Transition } from "./Transition.js";
 import { PredPrediction } from "../dfa/PredPrediction.js";
 import { Interval } from "../misc/Interval.js";
 import { arrayToString } from "../utils/helpers.js";
-import type { BlockStartState } from "./BlockStartState.js";
+import { BlockStartState } from "./BlockStartState.js";
 import { EmptyPredictionContext } from "./EmptyPredictionContext.js";
-import type { EpsilonTransition } from "./EpsilonTransition.js";
-import type { PrecedencePredicateTransition } from "./PrecedencePredicateTransition.js";
-import type { PredicateTransition } from "./PredicateTransition.js";
-import type { StarLoopEntryState } from "./StarLoopEntryState.js";
+import { EpsilonTransition } from "./EpsilonTransition.js";
+import { PrecedencePredicateTransition } from "./PrecedencePredicateTransition.js";
+import { PredicateTransition } from "./PredicateTransition.js";
+import { StarLoopEntryState } from "./StarLoopEntryState.js";
 import { createSingletonPredictionContext } from "./helpers.js";
 
 /** Comprises the input values for the current prediction run. */
@@ -267,7 +266,7 @@ export class ParserATNSimulator extends ATNSimulator {
     public static retryDebug = false;
 
     /** SLL, LL, or LL + exact ambig detection? */
-    public predictionMode: number;
+    public predictionMode: number = PredictionMode.LL;
     public readonly decisionToDFA: DFA[];
 
     protected readonly parser: Parser;
@@ -305,7 +304,9 @@ export class ParserATNSimulator extends ATNSimulator {
         return alt;
     }
 
-    public reset(): void { }
+    public reset(): void {
+        // no-op, descendants can override
+    }
 
     public override clearDFA(): void {
         for (let d = 0; d < this.decisionToDFA.length; d++) {
@@ -347,9 +348,7 @@ export class ParserATNSimulator extends ATNSimulator {
             }
 
             if (!s0) {
-                if (!outerContext) {
-                    outerContext = ParserRuleContext.empty;
-                }
+                outerContext ??= ParserRuleContext.empty;
 
                 if (ParserATNSimulator.debug) {
                     console.log("predictATN decision " + dfa.decision +
@@ -436,9 +435,7 @@ export class ParserATNSimulator extends ATNSimulator {
         let t = input.LA(1);
         while (true) {
             let nextState = this.getExistingTargetState(previousState, t);
-            if (!nextState) {
-                nextState = this.computeTargetState(dfa, previousState, t);
-            }
+            nextState ??= this.computeTargetState(dfa, previousState, t);
 
             if (nextState === ATNSimulator.ERROR) {
                 // if any configs in previous dipped into outer context, that
@@ -600,13 +597,13 @@ export class ParserATNSimulator extends ATNSimulator {
             }
         }
         // all adds to dfa are done after we've created full D state
-        D = this.addDFAEdge(dfa, previousD, t, D)!;
+        D = this.addDFAEdge(dfa, previousD, t, D);
 
         return D;
     }
 
     public getRuleName(index: number): string {
-        if (this.parser !== null && index >= 0) {
+        if (index >= 0) {
             return this.parser.ruleNames[index];
         } else {
             return "<rule " + index + ">";
@@ -618,7 +615,7 @@ export class ParserATNSimulator extends ATNSimulator {
             return "EOF";
         }
 
-        const vocabulary = this.parser?.vocabulary ?? Vocabulary.EMPTY_VOCABULARY;
+        const vocabulary = this.parser.vocabulary;
         const displayName = vocabulary.getDisplayName(t)!;
         if (displayName === t.toString()) {
             return displayName;
@@ -686,7 +683,7 @@ export class ParserATNSimulator extends ATNSimulator {
         let previous = s0;
         input.seek(startIndex);
         let t = input.LA(1);
-        let predictedAlt = -1;
+        let predictedAlt: number;
         for (; ;) { // while more work
             reach = this.computeReachSet(previous, t, fullCtx);
             if (reach === null) {
@@ -811,9 +808,7 @@ export class ParserATNSimulator extends ATNSimulator {
 
             if (c.state instanceof RuleStopState) {
                 if (fullCtx || t === Token.EOF) {
-                    if (skippedStopStates === null) {
-                        skippedStopStates = [];
-                    }
+                    skippedStopStates ??= [];
                     skippedStopStates.push(c);
                 }
                 continue;
@@ -948,7 +943,7 @@ export class ParserATNSimulator extends ATNSimulator {
             if (lookToEndOfRule && config.state.epsilonOnlyTransitions) {
                 const nextTokens = this.atn.nextTokens(config.state);
                 if (nextTokens.contains(Token.EPSILON)) {
-                    const endOfRuleState = this.atn.ruleToStopState[config.state.ruleIndex]!;
+                    const endOfRuleState = this.atn.getRuleStopState(config.state.ruleIndex);
                     result.add(ATNConfig.createWithConfig(endOfRuleState, config), this.mergeCache);
                 }
             }
@@ -985,7 +980,7 @@ export class ParserATNSimulator extends ATNSimulator {
      * set.
      *
      * 1. Evaluate the precedence predicates for each configuration using
-     * {@link SemanticContext//evalPrecedence}.
+     * {@link SemanticContext.evalPrecedence}.
      * 2. Remove all configurations which predict an alternative greater than
      * 1, for which another configuration that predicts alternative 1 is in the
      * same ATN state with the same prediction context. This transformation is
@@ -1025,7 +1020,7 @@ export class ParserATNSimulator extends ATNSimulator {
      * {@link computeStartState} as the start state for the DFA.
      * @returns The transformed configuration set representing the start state
      * for a precedence DFA at a particular precedence level (determined by
-     * calling {@link Parser//getPrecedence})
+     * calling {@link Parser.getPrecedence})
      */
     protected applyPrecedenceFilter(configs: ATNConfigSet): ATNConfigSet {
         const statesFromAlt1 = [];
@@ -1058,8 +1053,8 @@ export class ParserATNSimulator extends ATNSimulator {
             // filter the prediction context for alternatives predicting alt>1
             // (basically a graph subtraction algorithm).
             if (!config.precedenceFilterSuppressed) {
-                const context = statesFromAlt1[config.state.stateNumber] || null;
-                if (context !== null && context.equals(config.context)) {
+                const context = statesFromAlt1[config.state.stateNumber] ?? null;
+                if (context?.equals(config.context)) {
                     // eliminated
                     continue;
                 }
@@ -1125,7 +1120,11 @@ export class ParserATNSimulator extends ATNSimulator {
         const pairs: PredPrediction[] = [];
         let containsPredicate = false;
         for (let i = 1; i < altToPred.length; i++) {
-            const pred = altToPred[i]!;
+            const pred = altToPred[i];
+            if (!pred) {
+                throw new Error(`Missing semantic context for alternative ${i}.`);
+            }
+
             // un-predicated is indicated by SemanticContext.NONE
             if (ambigAlts.get(i)) {
                 pairs.push({ pred, alt: i });
@@ -1162,7 +1161,7 @@ export class ParserATNSimulator extends ATNSimulator {
      * - Else, if a semantically invalid but syntactically valid path exist
      * or paths exist, return the minimum associated alt.
      *
-     * - Otherwise, return {@link ATN//INVALID_ALT_NUMBER}.
+     * - Otherwise, return {@link ATN.INVALID_ALT_NUMBER}.
      *
      *
      * In some scenarios, the algorithm described above could predict an
@@ -1183,7 +1182,7 @@ export class ParserATNSimulator extends ATNSimulator {
      * or the parser stack at the instant before prediction commences.
      *
      * @returns The value to return from {@link adaptivePredict}, or
-     * {@link ATN//INVALID_ALT_NUMBER} if a suitable alternative was not
+     * {@link ATN.INVALID_ALT_NUMBER} if a suitable alternative was not
      * identified and {@link adaptivePredict} should report an error instead
      */
     protected getSynValidOrSemInvalidAltThatFinishedDecisionEntryRule(configs: ATNConfigSet,
@@ -1208,10 +1207,10 @@ export class ParserATNSimulator extends ATNSimulator {
     }
 
     protected getAltThatFinishedDecisionEntryRule(configs: ATNConfigSet): number {
-        const alts = [];
+        const alts: number[] = [];
         for (const c of configs) {
             if (c.reachesIntoOuterContext || ((c.state instanceof RuleStopState) && c.context!.hasEmptyPath())) {
-                if (alts.indexOf(c.alt) < 0) {
+                if (!alts.includes(c.alt)) {
                     alts.push(c.alt);
                 }
             }
@@ -1315,11 +1314,11 @@ export class ParserATNSimulator extends ATNSimulator {
             // run thru all possible stack tops in ctx
             if (config.context && !config.context.isEmpty()) {
                 for (let i = 0; i < config.context.length; i++) {
-                    if (config.context.getReturnState(i) === PredictionContext.EMPTY_RETURN_STATE) {
+                    const returnStateNumber = config.context.getReturnState(i);
+                    if (returnStateNumber === PredictionContext.EMPTY_RETURN_STATE) {
                         if (fullCtx) {
                             configs.add(ATNConfig.createWithConfig(config.state, config,
-                                EmptyPredictionContext.instance),
-                                this.mergeCache);
+                                EmptyPredictionContext.instance), this.mergeCache);
                             continue;
                         } else {
                             // We have no context info, just chase follow links (if greedy).
@@ -1333,8 +1332,14 @@ export class ParserATNSimulator extends ATNSimulator {
                         continue;
                     }
 
-                    const returnState = this.atn.states[config.context.getReturnState(i)]!;
-                    const newContext = config.context.getParent(i)!; // "pop" return state
+                    // Direct table access, guarded once: this loop runs for every config that reaches a rule stop
+                    // state, so it must not pay for a helper call or a second `getReturnState`.
+                    const returnState = this.atn.states[returnStateNumber];
+                    if (!returnState) {
+                        throw new Error(`Invalid ATN state number ${returnStateNumber}.`);
+                    }
+
+                    const newContext = config.context.getParent(i); // "pop" return state
                     const c = ATNConfig.createWithContext(returnState, config.alt, newContext, config.semanticContext);
 
                     // While we have context to pop back from, we may have
@@ -1390,9 +1395,8 @@ export class ParserATNSimulator extends ATNSimulator {
                     // track how far we dip into outer context.  Might
                     // come in handy and we avoid evaluating context dependent
                     // preds if this is > 0.
-                    if (this.predictionState!.dfa && this.predictionState?.dfa.isPrecedenceDfa) {
-                        const outermostPrecedenceReturn = (t as EpsilonTransition).outermostPrecedenceReturn;
-                        if (outermostPrecedenceReturn === this.predictionState?.dfa.atnStartState?.ruleIndex) {
+                    if (this.predictionState!.dfa?.isPrecedenceDfa && t instanceof EpsilonTransition) {
+                        if (t.outermostPrecedenceReturn === this.predictionState?.dfa.atnStartState?.ruleIndex) {
                             c.precedenceFilterSuppressed = true;
                         }
                     }
@@ -1436,12 +1440,11 @@ export class ParserATNSimulator extends ATNSimulator {
         // the context has an empty stack case. If so, it would mean
         // global FOLLOW so we can't perform optimization
         // Are we the special loop entry/exit state? or SLL wildcard
-        if ((p.constructor as typeof ATNState).stateType !== ATNState.STAR_LOOP_ENTRY || !config.context) {
+        if (!(p instanceof StarLoopEntryState) || !config.context) {
             return false;
         }
 
-        if (!(p as StarLoopEntryState).precedenceRuleDecision ||
-            config.context.isEmpty() || config.context.hasEmptyPath()) {
+        if (!p.precedenceRuleDecision || config.context.isEmpty() || config.context.hasEmptyPath()) {
             return false;
         }
 
@@ -1454,7 +1457,11 @@ export class ParserATNSimulator extends ATNSimulator {
             }
         }
 
-        const decisionStartState = p.transitions[0].target as BlockStartState;
+        const decisionStartState = p.transitions[0].target;
+        if (!(decisionStartState instanceof BlockStartState)) {
+            return false;
+        }
+
         const blockEndStateNum = decisionStartState.endState!.stateNumber;
         const blockEndState = this.atn.states[blockEndStateNum];
 
@@ -1462,7 +1469,7 @@ export class ParserATNSimulator extends ATNSimulator {
         // state through epsilon edges and w/o leaving rule.
         for (let i = 0; i < numCtxs; i++) { // for each stack context
             const returnStateNumber = config.context.getReturnState(i);
-            const returnState = this.atn.states[returnStateNumber]!;
+            const returnState = this.atn.getState(returnStateNumber);
             // all states must have single outgoing epsilon edge
             if (returnState.transitions.length !== 1 || !returnState.transitions[0].isEpsilon) {
                 return false;
@@ -1507,23 +1514,37 @@ export class ParserATNSimulator extends ATNSimulator {
         fullCtx: boolean, treatEofAsEpsilon: boolean): ATNConfig | null {
         switch (t.transitionType) {
             case Transition.RULE: {
-                return this.ruleTransition(config, t as RuleTransition);
+                if (!(t instanceof RuleTransition)) {
+                    throw new Error("Expected a rule transition.");
+                }
+
+                return this.ruleTransition(config, t);
             }
 
             case Transition.PRECEDENCE: {
-                return this.precedenceTransition(config, t as PrecedencePredicateTransition, collectPredicates,
-                    inContext, fullCtx);
+                if (!(t instanceof PrecedencePredicateTransition)) {
+                    throw new Error("Expected a precedence predicate transition.");
+                }
+
+                return this.precedenceTransition(config, t, collectPredicates, inContext, fullCtx);
             }
 
             case Transition.PREDICATE: {
-                return this.predTransition(config, t as PredicateTransition, collectPredicates, inContext, fullCtx);
+                if (!(t instanceof PredicateTransition)) {
+                    throw new Error("Expected a predicate transition.");
+                }
+
+                return this.predTransition(config, t, collectPredicates, inContext, fullCtx);
             }
 
             case Transition.ACTION: {
+                if (!(t instanceof ActionTransition)) {
+                    throw new Error("Expected an action transition.");
+                }
+
                 if (ParserATNSimulator.debug) {
-                    const at = t as ActionTransition;
-                    const index = at.actionIndex === -1 ? 65535 : at.actionIndex;
-                    console.log("ACTION edge " + at.ruleIndex + ":" + index);
+                    const index = t.actionIndex === -1 ? 65535 : t.actionIndex;
+                    console.log("ACTION edge " + t.ruleIndex + ":" + index);
                 }
 
                 return ATNConfig.createWithConfig(t.target, config);
@@ -1558,9 +1579,7 @@ export class ParserATNSimulator extends ATNSimulator {
         if (ParserATNSimulator.debug) {
             console.log("PRED (collectPredicates=" + collectPredicates + ") " +
                 pt.precedence + ">=_p, ctx dependent=true");
-            if (this.parser !== null) {
-                console.log("context surrounding pred is " + arrayToString(this.parser.getRuleInvocationStack()));
-            }
+            console.log("context surrounding pred is " + arrayToString(this.parser.getRuleInvocationStack()));
         }
 
         let c = null;
@@ -1598,9 +1617,7 @@ export class ParserATNSimulator extends ATNSimulator {
         if (ParserATNSimulator.debug) {
             console.log("PRED (collectPredicates=" + collectPredicates + ") " + pt.ruleIndex +
                 ":" + pt.predIndex + ", ctx dependent=" + pt.isCtxDependent);
-            if (this.parser !== null) {
-                console.log("context surrounding pred is " + arrayToString(this.parser.getRuleInvocationStack()));
-            }
+            console.log("context surrounding pred is " + arrayToString(this.parser.getRuleInvocationStack()));
         }
 
         let c = null;
@@ -1705,24 +1722,17 @@ export class ParserATNSimulator extends ATNSimulator {
     /**
      * Add an edge to the DFA, if possible. This method calls
      * {@link addDFAState} to ensure the `to` state is present in the
-     * DFA. If `from` is `null`, or if `t` is outside the
-     * range of edges that can be represented in the DFA tables, this method
-     * returns without adding the edge to the DFA.
-     *
-     * If `to` is `null`, this method returns `null`.
-     * Otherwise, this method returns the {@link DFAState} returned by calling
-     * {@link addDFAState} for the `to` state.
+     * DFA. If `t` is outside the range of edges that can be represented in the DFA tables, this method returns
+     * without adding the edge to the DFA.
      *
      * @param dfa The DFA
      * @param from The source state for the edge
      * @param t The input symbol
      * @param to The target state for the edge
      *
-     * @returns If `to` is `null`, this method returns `null`;
-     * otherwise this method returns the result of calling {@link addDFAState}
-     * on `to`
+     * @returns The {@link DFAState} returned by calling {@link addDFAState} for the `to` state.
      */
-    protected addDFAEdge(dfa: DFA, from: DFAState, t: number, to: DFAState): DFAState | null {
+    protected addDFAEdge(dfa: DFA, from: DFAState, t: number, to: DFAState): DFAState {
         if (ParserATNSimulator.debug) {
             console.log("EDGE " + from + " -> " + to + " upon " + this.getTokenName(t));
         }
@@ -1733,8 +1743,7 @@ export class ParserATNSimulator extends ATNSimulator {
         }
 
         if (ParserATNSimulator.debug) {
-            console.log("DFA=\n" +
-                dfa.toString(this.parser != null ? this.parser.vocabulary : Vocabulary.EMPTY_VOCABULARY));
+            console.log("DFA=\n" + dfa.toString(this.parser.vocabulary));
         }
 
         from.edges[t + 1] = to; // connect

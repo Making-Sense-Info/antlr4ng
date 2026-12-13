@@ -51,6 +51,9 @@ interface SimState {
     dfaState: DFAState | null;
 }
 
+type LexerATNConfigFactory = (input: CharStream, config: LexerATNConfig, trans: Transition,
+    configs: ATNConfigSet, speculative: boolean, treatEofAsEpsilon: boolean) => LexerATNConfig | null;
+
 export class LexerATNSimulator extends ATNSimulator {
     public static debug = false;
 
@@ -79,22 +82,13 @@ export class LexerATNSimulator extends ATNSimulator {
 
     private options: LexerOptions;
 
-    /** Lookup table for lexer ATN config creation. */
-    private lexerATNConfigFactory: Array<
-        (
-            input: CharStream,
-            config: LexerATNConfig,
-            trans: Transition,
-            configs: ATNConfigSet,
-            speculative: boolean,
-            treatEofAsEpsilon: boolean,
-        ) => LexerATNConfig | null
-    >;
+    /** Lookup table for lexer ATN config creation. Not every transition type has an entry. */
+    private lexerATNConfigFactory?: Array<LexerATNConfigFactory | undefined>;
 
     /**
      * When we hit an accept state in either the DFA or the ATN, we
      * have to notify the character stream to start buffering characters
-     * via {@link IntStream//mark} and record the current state. The current sim state
+     * via {@link IntStream.mark} and record the current state. The current sim state
      * includes the current index into the input, the current line,
      * and current character position in that line. Note that the Lexer is
      * tracking the starting line and characterization of the token. These
@@ -248,9 +242,7 @@ export class LexerATNSimulator extends ATNSimulator {
              * that already has lots of edges out of it. e.g., .* in comments.
              */
             let target = this.getExistingTargetState(state, t);
-            if (!target) {
-                target = this.computeTargetState(input, state, t);
-            }
+            target ??= this.computeTargetState(input, state, t);
 
             if (target === ATNSimulator.ERROR) {
                 break;
@@ -362,8 +354,12 @@ export class LexerATNSimulator extends ATNSimulator {
         // than a config that already reached an accept state for the same rule.
         let skipAlt = ATN.INVALID_ALT_NUMBER;
         for (const cfg of closure) {
+            if (!(cfg instanceof LexerATNConfig)) {
+                continue;
+            }
+
             const currentAltReachedAcceptState = (cfg.alt === skipAlt);
-            if (currentAltReachedAcceptState && (cfg as LexerATNConfig).passedThroughNonGreedyDecision) {
+            if (currentAltReachedAcceptState && cfg.passedThroughNonGreedyDecision) {
                 continue;
             }
 
@@ -374,13 +370,12 @@ export class LexerATNSimulator extends ATNSimulator {
             for (const trans of cfg.state.transitions) {
                 const target = this.getReachableTarget(trans, t);
                 if (target) {
-                    let lexerActionExecutor = (cfg as LexerATNConfig).lexerActionExecutor;
+                    let lexerActionExecutor = cfg.lexerActionExecutor;
                     if (lexerActionExecutor) {
                         lexerActionExecutor = lexerActionExecutor.fixOffsetBeforeMatch(input.index - this.startIndex);
                     }
                     const treatEofAsEpsilon = (t === Token.EOF);
-                    const config = LexerATNConfig.createWithExecutor(cfg as LexerATNConfig, target,
-                        lexerActionExecutor);
+                    const config = LexerATNConfig.createWithExecutor(cfg, target, lexerActionExecutor);
                     if (this.closure(input, config, reach, currentAltReachedAcceptState, true, treatEofAsEpsilon)) {
                         // Any remaining configs for this alt have a lower priority
                         // than the one that just reached an accept state.
@@ -437,7 +432,7 @@ export class LexerATNSimulator extends ATNSimulator {
      */
     private closure(input: CharStream, config: LexerATNConfig, configs: ATNConfigSet,
         currentAltReachedAcceptState: boolean, speculative: boolean, treatEofAsEpsilon: boolean): boolean {
-        let cfg = null;
+        let cfg: LexerATNConfig | null;
 
         if (LexerATNSimulator.debug) {
             console.log("closure(" + config.toString(this.recognizer, true) + ")");
@@ -464,16 +459,26 @@ export class LexerATNSimulator extends ATNSimulator {
                 }
             }
 
-            if (config.context && !config.context.isEmpty()) {
-                for (let i = 0; i < config.context.length; i++) {
-                    if (config.context.getReturnState(i) !== PredictionContext.EMPTY_RETURN_STATE) {
-                        const newContext = config.context.getParent(i)!; // "pop" return state
-                        const returnState = this.atn.states[config.context.getReturnState(i)]!;
-                        cfg = LexerATNConfig.createWithConfig(returnState, config, newContext);
-                        currentAltReachedAcceptState = this.closure(input, cfg,
-                            configs, currentAltReachedAcceptState, speculative,
-                            treatEofAsEpsilon);
+            if (!config.context.isEmpty()) {
+                // Hoisted once: this is the lexer's inner loop, so `config.context` is read a single time and the
+                // state table is accessed directly with one guard instead of through a helper.
+                const context = config.context;
+                for (let i = 0; i < context.length; i++) {
+                    const returnStateNumber = context.getReturnState(i);
+                    if (returnStateNumber === PredictionContext.EMPTY_RETURN_STATE) {
+                        continue;
                     }
+
+                    const returnState = this.atn.states[returnStateNumber];
+                    if (!returnState) {
+                        throw new Error(`Invalid ATN state number ${returnStateNumber}.`);
+                    }
+
+                    const newContext = context.getParent(i); // "pop" return state
+                    cfg = LexerATNConfig.createWithConfig(returnState, config, newContext);
+                    currentAltReachedAcceptState = this.closure(input, cfg,
+                        configs, currentAltReachedAcceptState, speculative,
+                        treatEofAsEpsilon);
                 }
             }
 
@@ -504,7 +509,8 @@ export class LexerATNSimulator extends ATNSimulator {
         if (!this.lexerATNConfigFactory) {
             this.setupATNFactoryLookup();
         }
-        const factory = this.lexerATNConfigFactory[trans.transitionType];
+
+        const factory = this.lexerATNConfigFactory![trans.transitionType];
         if (!factory) {
             return null;
         }
@@ -521,8 +527,12 @@ export class LexerATNSimulator extends ATNSimulator {
 
         this.lexerATNConfigFactory[Transition.RULE] = (input: CharStream, config: LexerATNConfig,
             trans: Transition) => {
+            if (!(trans instanceof RuleTransition)) {
+                throw new Error("Expected a rule transition.");
+            }
+
             const newContext = createSingletonPredictionContext(config.context ?? undefined,
-                (trans as RuleTransition).followState.stateNumber);
+                trans.followState.stateNumber);
 
             return LexerATNConfig.createWithConfig(trans.target, config, newContext);
         };
@@ -551,14 +561,16 @@ export class LexerATNSimulator extends ATNSimulator {
             // states reached by traversing predicates. Since this is when we
             // test them, we cannot cash the DFA state target of ID.
 
-            const pt = trans as PredicateTransition;
+            if (!(trans instanceof PredicateTransition)) {
+                throw new Error("Expected a predicate transition.");
+            }
 
             if (LexerATNSimulator.debug) {
-                console.log("EVAL rule " + pt.ruleIndex + ":" + pt.predIndex);
+                console.log("EVAL rule " + trans.ruleIndex + ":" + trans.predIndex);
             }
 
             configs.hasSemanticContext = true;
-            if (this.evaluatePredicate(input, pt.ruleIndex, pt.predIndex, speculative)) {
+            if (this.evaluatePredicate(input, trans.ruleIndex, trans.predIndex, speculative)) {
                 return LexerATNConfig.createWithConfig(trans.target, config);
             }
 
@@ -567,6 +579,10 @@ export class LexerATNSimulator extends ATNSimulator {
 
         this.lexerATNConfigFactory[Transition.ACTION] = (input: CharStream, config: LexerATNConfig,
             trans: Transition) => {
+            if (!(trans instanceof ActionTransition)) {
+                throw new Error("Expected an action transition.");
+            }
+
             if (config.context === null || config.context.hasEmptyPath()) {
                 // execute actions anywhere in the start rule for a token.
                 //
@@ -581,7 +597,7 @@ export class LexerATNSimulator extends ATNSimulator {
                 // additional modifications are needed before we can support
                 // the split operation.
                 const lexerActionExecutor = LexerActionExecutor.append(config.lexerActionExecutor,
-                    this.atn.lexerActions[(trans as ActionTransition).actionIndex]);
+                    this.atn.lexerActions[trans.actionIndex]);
 
                 return LexerATNConfig.createWithExecutor(config, trans.target, lexerActionExecutor);
             } else {
@@ -618,7 +634,7 @@ export class LexerATNSimulator extends ATNSimulator {
      * If `speculative` is `true`, this method was called before
      * {@link consume} for the matched character. This method should call
      * {@link consume} before evaluating the predicate to ensure position
-     * sensitive values, including {@link Lexer//getText}, {@link Lexer//getLine},
+     * sensitive values, including {@link Lexer.getText}, {@link Lexer.getLine},
      * and {@link Lexer}, properly reflect the current
      * lexer state. This method should restore `input` and the simulator
      * to the original state before returning (i.e. undo the actions made by the
@@ -691,19 +707,23 @@ export class LexerATNSimulator extends ATNSimulator {
             }
         }
 
+        if (!to) {
+            throw new Error("Cannot add a DFA edge without a target state or a configuration set.");
+        }
+
         // Add the edge.
         if (tk < this.options.minDFAEdge || tk > this.options.maxDFAEdge) {
             // Only track edges within the DFA bounds
-            return to!;
+            return to;
         }
 
         if (LexerATNSimulator.debug) {
             console.log("EDGE " + from + " -> " + to + " upon " + tk);
         }
 
-        from.edges[tk - this.options.minDFAEdge] = to!; // connect
+        from.edges[tk - this.options.minDFAEdge] = to; // connect
 
-        return to!;
+        return to;
     }
 
     /**
@@ -721,9 +741,9 @@ export class LexerATNSimulator extends ATNSimulator {
 
         const proposed = DFAState.fromConfigs(configs);
         const firstConfigWithRuleStopState = configs.firstStopState;
-        if (firstConfigWithRuleStopState) {
+        if (firstConfigWithRuleStopState instanceof LexerATNConfig) {
             proposed.isAcceptState = true;
-            proposed.lexerActionExecutor = (firstConfigWithRuleStopState as LexerATNConfig).lexerActionExecutor;
+            proposed.lexerActionExecutor = firstConfigWithRuleStopState.lexerActionExecutor;
             proposed.prediction = this.atn.ruleToTokenType[firstConfigWithRuleStopState.state.ruleIndex];
         }
 

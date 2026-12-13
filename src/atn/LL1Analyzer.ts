@@ -41,7 +41,7 @@ export class LL1Analyzer {
      */
     public getDecisionLookahead(s: ATNState): Array<IntervalSet | undefined> {
         const count = s.transitions.length;
-        const look = new Array<IntervalSet>(count);
+        const look = new Array<IntervalSet | undefined>(count);
         for (let alt = 0; alt < count; alt++) {
             const set = new IntervalSet();
             const lookBusy = new HashSet<ATNConfig>();
@@ -63,9 +63,9 @@ export class LL1Analyzer {
      * specified `ctx`.
      *
      * If `ctx` is `null` and the end of the rule containing
-     * `s` is reached, {@link Token//EPSILON} is added to the result set.
+     * `s` is reached, {@link Token.EPSILON} is added to the result set.
      * If `ctx` is not `null` and the end of the outermost rule is
-     * reached, {@link Token//EOF} is added to the result set.
+     * reached, {@link Token.EOF} is added to the result set.
      *
      * @param s the ATN state
      * @param stopState the ATN state to stop at. This can be a
@@ -90,10 +90,10 @@ export class LL1Analyzer {
      * specified `ctx`.
      *
      * If `ctx` is `null` and `stopState` or the end of the
-     * rule containing `s` is reached, {@link Token//EPSILON} is added to
+     * rule containing `s` is reached, {@link Token.EPSILON} is added to
      * the result set. If `ctx` is not `null` and `addEOF` is
      * `true` and `stopState` or the end of the outermost rule is
-     * reached, {@link Token//EOF} is added to the result set.
+     * reached, {@link Token.EOF} is added to the result set.
      *
      * @param s the ATN state.
      * @param stopState the ATN state to stop at. This can be a
@@ -111,7 +111,7 @@ export class LL1Analyzer {
      * implicitly `true` and "see through them", otherwise `false`
      * to treat semantic predicates as opaque and add {@link hitPredicate} to the
      * result if one is encountered.
-     * @param addEOF Add {@link Token//EOF} to the result if the end of the
+     * @param addEOF Add {@link Token.EOF} to the result if the end of the
      * outermost context is reached. This parameter has no effect if `ctx`
      * is `null`.
      */
@@ -152,7 +152,7 @@ export class LL1Analyzer {
 
                     // run thru all possible stack tops in ctx
                     for (let i = 0; i < ctx.length; i++) {
-                        const returnState = this.atn.states[ctx.getReturnState(i)]!;
+                        const returnState = this.atn.getState(ctx.getReturnState(i));
                         this.doLook(returnState, stopState, ctx.getParent(i), look, lookBusy, calledRuleStack,
                             seeThruPreds, addEOF);
                     }
@@ -169,12 +169,16 @@ export class LL1Analyzer {
         for (const t of s.transitions) {
             switch (t.transitionType) {
                 case Transition.RULE: {
+                    if (!(t instanceof RuleTransition)) {
+                        throw new Error("Expected a rule transition.");
+                    }
+
                     if (calledRuleStack.get(t.target.ruleIndex)) {
                         continue;
                     }
 
                     const newContext = createSingletonPredictionContext(ctx ?? undefined,
-                        (t as RuleTransition).followState.stateNumber);
+                        t.followState.stateNumber);
                     try {
                         calledRuleStack.set(t.target.ruleIndex);
                         this.doLook(t.target, stopState, newContext, look, lookBusy, calledRuleStack, seeThruPreds,

@@ -69,26 +69,40 @@ export class ATNDeserializer {
     ]);
 
     private static readonly lexerActionFactoryMapper = new Map<number, (data1: number, data2: number) => LexerAction>([
-        [LexerActionType.CHANNEL, (data1: number) => { return new LexerChannelAction(data1); }],
-        [LexerActionType.CUSTOM, (data1: number, data2: number) => { return new LexerCustomAction(data1, data2); }],
-        [LexerActionType.MODE, (data1: number) => { return new LexerModeAction(data1); }],
-        [LexerActionType.MORE, () => { return LexerMoreAction.instance; }],
-        [LexerActionType.POP_MODE, () => { return LexerPopModeAction.instance; }],
-        [LexerActionType.PUSH_MODE, (data1: number) => { return new LexerPushModeAction(data1); }],
-        [LexerActionType.SKIP, () => { return LexerSkipAction.instance; }],
-        [LexerActionType.TYPE, (data1: number) => { return new LexerTypeAction(data1); }],
+        [LexerActionType.CHANNEL, (data1: number) => {
+            return new LexerChannelAction(data1); 
+        }],
+        [LexerActionType.CUSTOM, (data1: number, data2: number) => {
+            return new LexerCustomAction(data1, data2); 
+        }],
+        [LexerActionType.MODE, (data1: number) => {
+            return new LexerModeAction(data1); 
+        }],
+        [LexerActionType.MORE, () => {
+            return LexerMoreAction.instance; 
+        }],
+        [LexerActionType.POP_MODE, () => {
+            return LexerPopModeAction.instance; 
+        }],
+        [LexerActionType.PUSH_MODE, (data1: number) => {
+            return new LexerPushModeAction(data1); 
+        }],
+        [LexerActionType.SKIP, () => {
+            return LexerSkipAction.instance; 
+        }],
+        [LexerActionType.TYPE, (data1: number) => {
+            return new LexerTypeAction(data1); 
+        }],
     ]);
 
     private data: number[] = [];
     private pos = 0;
 
     private readonly deserializationOptions: ATNDeserializationOptions;
-    private actionFactories: Array<(data1: number, data2: number) => LexerAction> | null;
+    private actionFactories: Array<(data1: number, data2: number) => LexerAction> | null = null;
 
     public constructor(options?: ATNDeserializationOptions) {
-        if (!options) {
-            options = { readOnly: false, verifyATN: true, generateRuleBypassTransitions: false };
-        }
+        options ??= { readOnly: false, verifyATN: true, generateRuleBypassTransitions: false };
 
         this.deserializationOptions = options;
     }
@@ -151,9 +165,9 @@ export class ATNDeserializer {
             }
             const ruleIndex = this.data[this.pos++];
             const s = this.stateFactory(stateType, ruleIndex);
-            if (stateType === ATNState.LOOP_END) { // special case
+            if (s instanceof LoopEndState) { // special case
                 const loopBackStateNumber = this.data[this.pos++];
-                loopBackStateNumbers.push([s as LoopEndState, loopBackStateNumber]);
+                loopBackStateNumbers.push([s, loopBackStateNumber]);
             } else if (s instanceof BlockStartState) {
                 const endStateNumber = this.data[this.pos++];
                 endStateNumbers.push([s, endStateNumber]);
@@ -170,19 +184,34 @@ export class ATNDeserializer {
 
         for (j = 0; j < endStateNumbers.length; j++) {
             const pair = endStateNumbers[j];
-            pair[0].endState = atn.states[pair[1]] as BlockEndState;
+            const endState = atn.states[pair[1]];
+            if (!(endState instanceof BlockEndState)) {
+                throw new Error("Expected a block end state.");
+            }
+
+            pair[0].endState = endState;
         }
 
         const numNonGreedyStates = this.data[this.pos++];
         for (j = 0; j < numNonGreedyStates; j++) {
             stateNumber = this.data[this.pos++];
-            (atn.states[stateNumber] as DecisionState).nonGreedy = true;
+            const state = atn.getState(stateNumber);
+            if (!(state instanceof DecisionState)) {
+                throw new Error("Expected a decision state.");
+            }
+
+            state.nonGreedy = true;
         }
 
         const numPrecedenceStates = this.data[this.pos++];
         for (j = 0; j < numPrecedenceStates; j++) {
             stateNumber = this.data[this.pos++];
-            (atn.states[stateNumber] as RuleStartState).isLeftRecursiveRule = true;
+            const state = atn.getState(stateNumber);
+            if (!(state instanceof RuleStartState)) {
+                throw new Error("Expected a rule start state.");
+            }
+
+            state.isLeftRecursiveRule = true;
         }
     }
 
@@ -190,22 +219,27 @@ export class ATNDeserializer {
         let i;
         const ruleCount = this.data[this.pos++];
         if (atn.grammarType === ATN.LEXER) {
-            atn.ruleToTokenType = new Array(ruleCount);
+            atn.ruleToTokenType = new Array<number>(ruleCount);
             atn.ruleToTokenType.fill(0);
         }
 
-        atn.ruleToStartState = new Array(ruleCount);
+        atn.ruleToStartState = new Array<RuleStartState | null>(ruleCount);
         atn.ruleToStartState.fill(null);
         for (i = 0; i < ruleCount; i++) {
             const s = this.data[this.pos++];
-            atn.ruleToStartState[i] = atn.states[s] as RuleStartState;
+            const state = atn.getState(s);
+            if (!(state instanceof RuleStartState)) {
+                throw new Error("Expected a rule start state.");
+            }
+
+            atn.ruleToStartState[i] = state;
             if (atn.grammarType === ATN.LEXER) {
                 const tokenType = this.data[this.pos++];
                 atn.ruleToTokenType[i] = tokenType;
             }
         }
 
-        atn.ruleToStopState = new Array(ruleCount);
+        atn.ruleToStopState = new Array<RuleStopState | null>(ruleCount);
         atn.ruleToStopState.fill(null);
         for (i = 0; i < atn.states.length; i++) {
             const state = atn.states[i];
@@ -213,7 +247,7 @@ export class ATNDeserializer {
                 continue;
             }
             atn.ruleToStopState[state.ruleIndex] = state;
-            atn.ruleToStartState[state.ruleIndex]!.stopState = state;
+            atn.getRuleStartState(state.ruleIndex).stopState = state;
         }
     }
 
@@ -221,7 +255,12 @@ export class ATNDeserializer {
         const modeCount = this.data[this.pos++];
         for (let i = 0; i < modeCount; i++) {
             const s = this.data[this.pos++];
-            atn.modeToStartState.push(atn.states[s] as TokensStartState);
+            const state = atn.getState(s);
+            if (!(state instanceof TokensStartState)) {
+                throw new Error("Expected a tokens start state.");
+            }
+
+            atn.modeToStartState.push(state);
         }
     }
 
@@ -254,27 +293,27 @@ export class ATNDeserializer {
             const arg2 = this.data[this.pos++];
             const arg3 = this.data[this.pos++];
             trans = this.edgeFactory(atn, ttype, trg, arg1, arg2, arg3, sets);
-            const srcState = atn.states[src]!;
+            const srcState = atn.getState(src);
             srcState.addTransition(trans);
         }
 
         // edges for rule stop states can be derived, so they aren't serialized
         for (i = 0; i < atn.states.length; i++) {
-            state = atn.states[i]!;
+            state = atn.getState(i);
             for (j = 0; j < state.transitions.length; j++) {
                 const t = state.transitions[j];
                 if (!(t instanceof RuleTransition)) {
                     continue;
                 }
                 let outermostPrecedenceReturn = -1;
-                if (atn.ruleToStartState[t.target.ruleIndex]!.isLeftRecursiveRule) {
+                if (atn.getRuleStartState(t.target.ruleIndex).isLeftRecursiveRule) {
                     if (t.precedence === 0) {
                         outermostPrecedenceReturn = t.target.ruleIndex;
                     }
                 }
 
                 trans = new EpsilonTransition(t.followState, outermostPrecedenceReturn);
-                atn.ruleToStopState[t.target.ruleIndex]!.addTransition(trans);
+                atn.getRuleStopState(t.target.ruleIndex).addTransition(trans);
             }
         }
 
@@ -315,7 +354,11 @@ export class ATNDeserializer {
         const decisionCount = this.data[this.pos++];
         for (let i = 0; i < decisionCount; i++) {
             const s = this.data[this.pos++];
-            const decState = atn.states[s] as DecisionState;
+            const decState = atn.getState(s);
+            if (!(decState instanceof DecisionState)) {
+                throw new Error("Expected a decision state.");
+            }
+
             atn.decisionToState.push(decState);
             decState.decision = i;
         }
@@ -360,17 +403,16 @@ export class ATNDeserializer {
 
         bypassStop.startState = bypassStart;
 
-        let excludeTransition = null;
-        let endState = null;
+        let excludeTransition: Transition | null = null;
+        let endState: ATNState | null = null;
 
-        if (atn.ruleToStartState[idx]!.isLeftRecursiveRule) {
+        if (atn.getRuleStartState(idx).isLeftRecursiveRule) {
             // wrap from the beginning of the rule to the StarLoopEntryState
-            endState = null;
             for (i = 0; i < atn.states.length; i++) {
-                state = atn.states[i] as LoopEndState;
-                if (this.stateIsEndStateFor(state, idx)) {
-                    endState = state;
-                    excludeTransition = state.loopBackState!.transitions[0];
+                const candidate = atn.states[i];
+                if (candidate instanceof LoopEndState && this.stateIsEndStateFor(candidate, idx)) {
+                    endState = candidate;
+                    excludeTransition = candidate.loopBackState!.transitions[0];
                     break;
                 }
             }
@@ -378,13 +420,13 @@ export class ATNDeserializer {
                 throw new Error("Couldn't identify final state of the precedence rule prefix section.");
             }
         } else {
-            endState = atn.ruleToStopState[idx]!;
+            endState = atn.getRuleStopState(idx);
         }
 
         // all non-excluded transitions that currently target end state need to
         // target blockEnd instead
         for (i = 0; i < atn.states.length; i++) {
-            state = atn.states[i]!;
+            state = atn.getState(i);
             for (const transition of state.transitions) {
                 if (transition === excludeTransition) {
                     continue;
@@ -397,14 +439,14 @@ export class ATNDeserializer {
 
         // all transitions leaving the rule start state need to leave blockStart
         // instead
-        const ruleToStartState = atn.ruleToStartState[idx]!;
+        const ruleToStartState = atn.getRuleStartState(idx);
         while (ruleToStartState.transitions.length > 0) {
             const transition = ruleToStartState.removeTransition(ruleToStartState.transitions.length - 1);
             bypassStart.addTransition(transition);
         }
 
         // link the new states
-        atn.ruleToStartState[idx]!.addTransition(new EpsilonTransition(bypassStart));
+        atn.getRuleStartState(idx).addTransition(new EpsilonTransition(bypassStart));
         if (endState) {
             bypassStop.addTransition(new EpsilonTransition(endState));
         }
@@ -448,7 +490,7 @@ export class ATNDeserializer {
             // We analyze the ATN to determine if this ATN decision state is the
             // decision for the closure block that determines whether a
             // precedence rule should continue or complete.
-            if (atn.ruleToStartState[state.ruleIndex]!.isLeftRecursiveRule) {
+            if (atn.getRuleStartState(state.ruleIndex).isLeftRecursiveRule) {
                 const maybeLoopEndState = state.transitions[state.transitions.length - 1].target;
                 if (maybeLoopEndState instanceof LoopEndState) {
                     if (maybeLoopEndState.epsilonOnlyTransitions &&
@@ -473,9 +515,8 @@ export class ATNDeserializer {
 
             this.checkCondition(state.epsilonOnlyTransitions || state.transitions.length <= 1);
             if (state instanceof PlusBlockStartState) {
-                this.checkCondition(state.loopBackState !== null);
+                // Nothing to verify: loopBackState is set by the deserializer.
             } else if (state instanceof StarLoopEntryState) {
-                this.checkCondition(state.loopBackState !== null);
                 this.checkCondition(state.transitions.length === 2);
                 if (state.transitions[0].target instanceof StarBlockStartState) {
                     this.checkCondition(state.transitions[1].target instanceof LoopEndState);
@@ -490,13 +531,13 @@ export class ATNDeserializer {
                 this.checkCondition(state.transitions.length === 1);
                 this.checkCondition(state.transitions[0].target instanceof StarLoopEntryState);
             } else if (state instanceof LoopEndState) {
-                this.checkCondition(state.loopBackState !== null);
+                this.checkCondition(state.loopBackState !== undefined);
             } else if (state instanceof RuleStartState) {
-                this.checkCondition(state.stopState !== null);
+                this.checkCondition(state.stopState !== undefined);
             } else if (state instanceof BlockStartState) {
-                this.checkCondition(state.endState !== null);
+                this.checkCondition(state.endState !== undefined);
             } else if (state instanceof BlockEndState) {
-                this.checkCondition(state.startState !== null);
+                this.checkCondition(state.startState !== undefined);
             } else if (state instanceof DecisionState) {
                 this.checkCondition(state.transitions.length <= 1 || state.decision >= 0);
             } else {
@@ -507,16 +548,13 @@ export class ATNDeserializer {
 
     private checkCondition(condition: boolean, message?: string): void {
         if (!condition) {
-            if (message === undefined || message === null) {
-                message = "IllegalState";
-            }
-            throw (message);
+            throw new Error(message ?? "IllegalState");
         }
     }
 
     private edgeFactory(atn: ATN, type: number, trg: number, arg1: number, arg2: number,
         arg3: number, sets: IntervalSet[]): Transition {
-        const target = atn.states[trg]!;
+        const target = atn.getState(trg);
         switch (type) {
             case Transition.EPSILON:
                 return new EpsilonTransition(target);
@@ -525,7 +563,7 @@ export class ATNDeserializer {
                     ? new RangeTransition(target, Token.EOF, arg2)
                     : new RangeTransition(target, arg1, arg2);
             case Transition.RULE:
-                return new RuleTransition(atn.states[arg1]!, arg2, arg3, target);
+                return new RuleTransition(atn.getState(arg1), arg2, arg3, target);
             case Transition.PREDICATE:
                 return new PredicateTransition(target, arg1, arg2, arg3 !== 0);
             case Transition.PRECEDENCE:

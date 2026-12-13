@@ -6,7 +6,6 @@
 
 /* eslint-disable jsdoc/require-param */
 /* eslint-disable jsdoc/require-returns */
-/* eslint-disable jsdoc/require-param-description */
 
 import { Token } from "./Token.js";
 import { ConsoleErrorListener } from "./ConsoleErrorListener.js";
@@ -26,7 +25,7 @@ export abstract class Recognizer<ATNInterpreter extends ATNSimulator> {
     private static tokenTypeMapCache = new Map<Vocabulary, Map<string, number>>();
     private static ruleIndexMapCache = new Map<string[], Map<string, number>>();
 
-    public interpreter: ATNInterpreter;
+    public interpreter!: ATNInterpreter;
 
     private listeners: ANTLRErrorListener[] = [ConsoleErrorListener.instance];
     private stateNumber = -1;
@@ -140,6 +139,7 @@ export abstract class Recognizer<ATNInterpreter extends ATNSimulator> {
     }
 
     public action(_localctx: ParserRuleContext | null, _ruleIndex: number, _actionIndex: number): void {
+        // no-op, subclasses can override if needed
     }
 
     public get atn(): ATN {

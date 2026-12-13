@@ -4,8 +4,6 @@
  * can be found in the LICENSE.txt file in the project root.
  */
 
-/* eslint-disable no-underscore-dangle */
-
 import { ATNState } from "./atn/ATNState.js";
 import { BitSet } from "./misc/BitSet.js";
 import { FailedPredicateException } from "./FailedPredicateException.js";
@@ -33,7 +31,7 @@ import { CharStream } from "./CharStream.js";
 import { Transition } from "./atn/Transition.js";
 
 export class ParserInterpreter extends Parser {
-    public rootContext: InterpreterRuleContext;
+    public rootContext!: InterpreterRuleContext;
     public overrideDecisionRoot: InterpreterRuleContext | null = null;
 
     protected parentContextStack: Array<[ParserRuleContext | null, number]> = [];
@@ -102,11 +100,11 @@ export class ParserInterpreter extends Parser {
     }
 
     public get atnState(): ATNState {
-        return this.#atn.states[this.state]!;
+        return this.#atn.getState(this.state);
     }
 
     public parse(startRuleIndex: number): ParserRuleContext {
-        const startRuleStartState = this.#atn.ruleToStartState[startRuleIndex]!;
+        const startRuleStartState = this.#atn.getRuleStartState(startRuleIndex);
 
         this.rootContext = this.createInterpreterRuleContext(null, ATNState.INVALID_STATE_NUMBER, startRuleIndex);
         if (startRuleStartState.isLeftRecursiveRule) {
@@ -127,8 +125,7 @@ export class ParserInterpreter extends Parser {
                             this.unrollRecursionContexts(parentContext[0]);
 
                             return result;
-                        }
-                        else {
+                        } else {
                             this.exitRule();
 
                             return this.rootContext;
@@ -144,7 +141,7 @@ export class ParserInterpreter extends Parser {
                         this.visitState(p);
                     } catch (e) {
                         if (e instanceof RecognitionException) {
-                            this.state = this.#atn.ruleToStopState[p.ruleIndex]!.stateNumber;
+                            this.state = this.#atn.getRuleStopState(p.ruleIndex).stateNumber;
                             this.errorHandler.reportError(this, e);
                             this.recover(e);
                         } else {
@@ -198,7 +195,7 @@ export class ParserInterpreter extends Parser {
                     const parentContext = this.parentContextStack[this.parentContextStack.length - 1];
                     const localctx =
                         this.createInterpreterRuleContext(parentContext[0], parentContext[1], this.context!.ruleIndex);
-                    this.pushNewRecursionContext(localctx, this.#atn.ruleToStartState[p.ruleIndex]!.stateNumber,
+                    this.pushNewRecursionContext(localctx, this.#atn.getRuleStartState(p.ruleIndex).stateNumber,
                         this.context!.ruleIndex);
                 }
                 break;
@@ -220,38 +217,53 @@ export class ParserInterpreter extends Parser {
                 this.matchWildcard();
                 break;
 
-            case Transition.RULE:
-                const ruleStartState = transition.target as RuleStartState;
-                const ruleIndex = ruleStartState.ruleIndex;
-                const newContext = this.createInterpreterRuleContext(this.context, p.stateNumber, ruleIndex);
-                if (ruleStartState.isLeftRecursiveRule) {
-                    this.enterRecursionRule(newContext, ruleStartState.stateNumber, ruleIndex,
-                        (transition as RuleTransition).precedence);
+            case Transition.RULE: {
+                if (!(transition instanceof RuleTransition) || !(transition.target instanceof RuleStartState)) {
+                    throw new Error("Expected a rule transition to a rule start state.");
                 }
-                else {
+
+                const ruleIndex = transition.target.ruleIndex;
+                const newContext = this.createInterpreterRuleContext(this.context, p.stateNumber, ruleIndex);
+                if (transition.target.isLeftRecursiveRule) {
+                    this.enterRecursionRule(newContext, transition.target.stateNumber, ruleIndex,
+                        transition.precedence);
+                } else {
                     this.enterRule(newContext, transition.target.stateNumber, ruleIndex);
                 }
                 break;
+            }
 
-            case Transition.PREDICATE:
-                const predicateTransition = transition as PredicateTransition;
-                if (!this.sempred(this.context, predicateTransition.ruleIndex, predicateTransition.predIndex)) {
+            case Transition.PREDICATE: {
+                if (!(transition instanceof PredicateTransition)) {
+                    throw new Error("Expected a predicate transition.");
+                }
+
+                if (!this.sempred(this.context, transition.ruleIndex, transition.predIndex)) {
                     throw new FailedPredicateException(this);
                 }
 
                 break;
+            }
 
-            case Transition.ACTION:
-                const actionTransition = transition as ActionTransition;
-                this.action(this.context, actionTransition.ruleIndex, actionTransition.actionIndex);
+            case Transition.ACTION: {
+                if (!(transition instanceof ActionTransition)) {
+                    throw new Error("Expected an action transition.");
+                }
+
+                this.action(this.context, transition.ruleIndex, transition.actionIndex);
                 break;
+            }
 
-            case Transition.PRECEDENCE:
-                if (!this.precpred(this.context, (transition as PrecedencePredicateTransition).precedence)) {
-                    const precedence = (transition as PrecedencePredicateTransition).precedence;
-                    throw new FailedPredicateException(this, `precpred(_ctx, ${precedence})`);
+            case Transition.PRECEDENCE: {
+                if (!(transition instanceof PrecedencePredicateTransition)) {
+                    throw new Error("Expected a precedence predicate transition.");
+                }
+
+                if (!this.precpred(this.context, transition.precedence)) {
+                    throw new FailedPredicateException(this, `precpred(_ctx, ${transition.precedence})`);
                 }
                 break;
+            }
 
             default:
                 throw new Error("UnsupportedOperationException: Unrecognized ATN transition type.");
@@ -284,7 +296,7 @@ export class ParserInterpreter extends Parser {
     }
 
     protected visitRuleStopState(p: ATNState): void {
-        const ruleStartState = this.#atn.ruleToStartState[p.ruleIndex]!;
+        const ruleStartState = this.#atn.getRuleStartState(p.ruleIndex);
         if (ruleStartState.isLeftRecursiveRule) {
             const [parentContext, state] = this.parentContextStack.pop()!;
             this.unrollRecursionContexts(parentContext);
@@ -293,7 +305,11 @@ export class ParserInterpreter extends Parser {
             this.exitRule();
         }
 
-        const ruleTransition = this.#atn.states[this.state]!.transitions[0] as RuleTransition;
+        const ruleTransition = this.#atn.getState(this.state).transitions[0];
+        if (!(ruleTransition instanceof RuleTransition)) {
+            throw new Error("Expected a rule transition.");
+        }
+
         this.state = ruleTransition.followState.stateNumber;
     }
 

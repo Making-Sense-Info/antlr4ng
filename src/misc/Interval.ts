@@ -5,14 +5,16 @@
  */
 
 // The documentation was taken from the Java implementation of the class, and is rather simple.
-/* eslint-disable jsdoc/require-returns, jsdoc/require-param-description, jsdoc/require-param */
+/* eslint-disable jsdoc/require-returns, jsdoc/require-param */
 
 /** An immutable inclusive interval a..b */
 export class Interval {
     public static INVALID_INTERVAL = new Interval(-1, -2);
     public static INTERVAL_POOL_MAX_VALUE = 1000;
 
-    private static cache: Interval[] = [];
+    // A perfect hash from the interval value to its cached instance. Only the values that were requested so far are
+    // set, so the array has holes (like the `Interval[]` cache in Java, which stores `null` in unused slots).
+    private static cache: Array<Interval | undefined> = [];
 
     public readonly start: number;
     public readonly stop: number;
@@ -45,11 +47,13 @@ export class Interval {
             return new Interval(a, b);
         }
 
-        if (!Interval.cache[a]) {
-            Interval.cache[a] = new Interval(a, a);
+        let cached = Interval.cache[a];
+        if (!cached) {
+            cached = new Interval(a, a);
+            Interval.cache[a] = cached;
         }
 
-        return Interval.cache[a];
+        return cached;
     }
 
     public equals(o: Interval): boolean {

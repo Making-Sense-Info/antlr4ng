@@ -47,8 +47,8 @@ jobs:
                   node-version: 24
                   registry-url: "https://registry.npmjs.org"
             - name: Install dependencies
-              run: yarn --frozen-lockfile
-            - run: yarn build
+              run: npm ci
+            - run: npm run build
             - name: Customize package for @making-sense/antlr4ng
               run: |
                   chmod +x custom/prepublish.sh

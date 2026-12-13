@@ -6,6 +6,7 @@
 
 import type { CharStream } from "./CharStream.js";
 import { CommonTokenFactory } from "./CommonTokenFactory.js";
+import { IntStream } from "./IntStream.js";
 import { Token } from "./Token.js";
 import type { TokenFactory } from "./TokenFactory.js";
 import type { TokenSource } from "./TokenSource.js";
@@ -52,7 +53,7 @@ export class ListTokenSource implements TokenSource {
      *
      * @param tokens The collection of {@link Token} objects to provide as a
      * {@link TokenSource}.
-     * @throws NullPointerException if `tokens` is `null`
+     * @throws {NullPointerException} if `tokens` is `null`
      */
     public constructor(tokens: Token[]);
     /**
@@ -66,7 +67,7 @@ export class ListTokenSource implements TokenSource {
      * the next {@link Token} (or the previous token if the end of the input has
      * been reached).
      *
-     * @throws NullPointerException if `tokens` is `null`
+     * @throws {NullPointerException} if `tokens` is `null`
      */
     public constructor(tokens: Token[], sourceName: string);
     public constructor(tokens: Token[], sourceName?: string) {
@@ -183,15 +184,20 @@ export class ListTokenSource implements TokenSource {
     }
 
     public getSourceName(): string {
-        if (this.sourceName !== null) {
+        if (this.sourceName) {
             return this.sourceName;
         }
 
-        const inputStream = this.inputStream;
-        if (inputStream !== null) {
-            return inputStream.getSourceName();
+        // Without an explicit name the name is inferred from the current or previous token, like in Java.
+        let token: Token | null = null;
+        if (this.i > 0 && this.i <= this.tokens.length) {
+            token = this.tokens[this.i - 1];
+        } else if (this.i < this.tokens.length) {
+            token = this.tokens[this.i];
         }
 
-        return "List";
+        const tokenSource = token?.tokenSource ?? null;
+
+        return tokenSource?.sourceName ?? IntStream.UNKNOWN_SOURCE_NAME;
     }
 }

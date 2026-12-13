@@ -38,7 +38,9 @@ describe("TestCodePointCharStream", () => {
 
     it("consumingEmptyStreamShouldThrow", () => {
         const s = CharStream.fromString("");
-        expect(() => { s.consume(); }).toThrow("cannot consume EOF");
+        expect(() => {
+            s.consume(); 
+        }).toThrow("cannot consume EOF");
     });
 
     it("singleLatinCodePointHasSize1", () => {
@@ -56,7 +58,9 @@ describe("TestCodePointCharStream", () => {
     it("consumingPastSingleLatinCodePointShouldThrow", () => {
         const s = CharStream.fromString("X");
         s.consume();
-        expect(() => { s.consume(); }).toThrow("cannot consume EOF");
+        expect(() => {
+            s.consume(); 
+        }).toThrow("cannot consume EOF");
     });
 
     it("singleLatinCodePointLookAheadShouldReturnCodePoint", () => {
@@ -96,7 +100,9 @@ describe("TestCodePointCharStream", () => {
     it("consumingPastSingleCJKCodePointShouldThrow", () => {
         const s = CharStream.fromString("\u611B");
         s.consume();
-        expect(() => { s.consume(); }).toThrow("cannot consume EOF");
+        expect(() => {
+            s.consume(); 
+        }).toThrow("cannot consume EOF");
     });
 
     it("singleCJKCodePointLookAheadShouldReturnCodePoint", () => {
@@ -129,7 +135,9 @@ describe("TestCodePointCharStream", () => {
         expect(s.index).toBe(0);
         s.consume();
         expect(s.index).toBe(1);
-        expect((() => { s.consume(); })).toThrow("cannot consume EOF");
+        expect((() => {
+            s.consume(); 
+        })).toThrow("cannot consume EOF");
     });
 
     it("singleEmojiCodePointLookAheadShouldReturnCodePoint", () => {
@@ -228,5 +236,21 @@ describe("TestCodePointCharStream", () => {
         const s = CharStream.fromString("01234" + emoji + "6789");
         s.seek(6);
         expect(s.LA(-1)).toBe(0x1F522);
+    });
+
+    it("extractsTextFromBMPInput", () => {
+        const s = CharStream.fromString("hello world");
+        expect(s.getTextFromRange(6, 10)).toBe("world");
+        expect(s.getTextFromInterval(Interval.of(0, 4))).toBe("hello");
+        expect(s.getTextFromRange(3, 100)).toBe("lo world");
+    });
+
+    it("extractsTextFromSMPInput", () => {
+        const emoji = String.fromCodePoint(0x1F522);
+        const s = CharStream.fromString("a" + emoji + "b");
+        expect(s.size).toBe(3);
+        expect(s.LA(2)).toBe(0x1F522);
+        expect(s.getTextFromRange(0, 2)).toBe("a" + emoji + "b");
+        expect(s.getTextFromRange(1, 1)).toBe(emoji);
     });
 });

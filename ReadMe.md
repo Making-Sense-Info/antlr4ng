@@ -3,9 +3,10 @@
 [![npm version](https://img.shields.io/npm/v/antlr4ng?style=for-the-badge&color=yellow)](https://www.npmjs.com/package/antlr4ng)
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/mike-lischke/mike-lischke/master/images/antlr-ng.svg" title="ANTLR Next Generation" alt="antlr-ng the parser generator" height="200"/><br/>
-<label style="font-size: 120%">Part of the Next Generation ANTLR Project</label>
+<img src="https://raw.githubusercontent.com/antlr-ng/antlr-ng/main/docs/antlr-ng-logo1.svg" title="ANTLR Next Generation" alt="antlr-ng the parser generator" height="200"/><br/>
+<label style="font-size: 90%">Part of the Next Generation ANTLR Project</label>
 </p>
+<hr />
 
 # TypeScript Runtime for antlr-ng and ANTLR4
 
@@ -13,7 +14,7 @@ This package contains a TypeScript runtime implementation for antlr-ng (and ANTL
 
 - Numerous bug fixes and other changes.
 - No differentiation between node and browser environments.
-- Use the [antlr-ng](https://github.com/mike-lischke/antlr-ng) tool to generate parser that are compatible with this runtime.
+- Use the [antlr-ng](https://github.com/mike-lischke/antlr-ng) tool to generate parsers and lexers that are compatible with this runtime.
 
 > The package requires ES2022 (ES6) or newer, for features like static initialization blocks in classes and private properties (`#field`). It is recommended to use the latest TypeScript version.
 
@@ -43,25 +44,38 @@ The following example shows how to use the runtime to parse a simple expression,
 ```antlr
 grammar Expression;
 
-start: multiply | divide | add | subtract;
+start:
+    expression
+;
 
-expression: '(' expression ')' | number;
+expression:
+    expression '*' expression   # multiply
+    | expression '/' expression # divide
+    | expression '+' expression # add
+    | expression '-' expression # subtract
+    | number                    # simple
+;
 
-multiply: expression '*' expression;
-divide: expression '/' expression;
-add: expression '+' expression;
-subtract: expression '-' expression;
+number:
+    NUMBER
+;
 
-number: NUMBER;
+NUMBER:
+    [0-9]+
+;
 
-NUMBER: [0-9]+;
-WS: [ \t\r\n]+ -> skip;
+WS:
+    [ \t\r\n]+ -> skip
+;
+
 ```
 
 ```typescript
 import { CharStream, CommonTokenStream } from "antlr4ng";
 import { ExpressionLexer } from "./generated/ExpressionLexer.js";
-import { ExpressionParser } from "./generated/ExpressionParser.js";
+import {
+    ExpressionParser, type AddContext, type MultiplyContext, type SimpleContext
+} from "./generated/ExpressionParser.js";
 
 const input = "1 + 2 * 3";
 const inputStream = CharStream.fromString(input);
@@ -77,32 +91,39 @@ You can then use the generated parser to walk the parse tree, for example with a
 import { ExpressionVisitor } from "./generated/ExpressionVisitor.js";
 
 class MyVisitor extends ExpressionVisitor<number> {
-  public visitAdd = (ctx: AddContext): number {
-    return this.visit(ctx.expression(0)) + this.visit(ctx.expression(1));
-  }
+    public visitAdd = (ctx: AddContext): number => {
+        return this.visit(ctx.expression(0)!)! + this.visit(ctx.expression(1)!)!;
+    };
 
-  public visitMultiply = (ctx: MultiplyContext): number {
-    return this.visit(ctx.expression(0)) * this.visit(ctx.expression(1));
-  }
+    public visitMultiply = (ctx: MultiplyContext): number => {
+        return this.visit(ctx.expression(0)!)! * this.visit(ctx.expression(1)!)!;
+    };
 
-  public visitNumber = (ctx: NumberContext): number {
-    return Number.parseInt(ctx.NUMBER().text);
-  }
+    public visitSimple = (ctx: SimpleContext): number => {
+        return Number.parseInt(ctx.number().NUMBER().getText(), 10);
+    };
 }
 
 const visitor = new MyVisitor();
 const result = visitor.visit(tree);
+console.log(result); // prints "7"
 ```
 
 ## Installing Development Dependencies
 
-While antlr4ng has no runtime dependencies (no 3rd party libs are used at runtime), there are a number dev dependencies that are used to run the benchmarks or create custom builds. So, before you do anything else in the repo after cloning it, install the depedencies by running
+While antlr4ng has no runtime dependencies (no 3rd party libs are used at runtime), there are a number of dev dependencies that are used to run the benchmarks or create custom builds. So, before you do anything else in the repo after cloning it, install the depedencies by running
 
 ```bash
 npm i
 ```
 
-in the root folder of the repo. Once this has completed successfully you should be able to use any of the NPM scripts in the project. For example, to generate a release build without source maps run:
+in the root folder of the repo. The development tooling requires Node.js 24.15 or newer (or Node.js 26+); CI runs the build and tests on Node.js 24 and 26. Once the installation has completed successfully you should be able to use any of the NPM scripts in the project. For example, to type check the sources with the native TypeScript compiler (TypeScript 7 preview) run:
+
+```bash
+npm run check
+```
+
+and to generate a release build without source maps run:
 
 ```bash
 npm run build
@@ -149,7 +170,7 @@ This suite consists of 530 tests and runs in about 9s.
 
 ### Real World Example
 
-The following table shows the results of the benchmarks from the [antlr4wasm project](https://github.com/mike-lischke/antlr4wasm/tree/master/benchmarks/mysql). Only the antlr4ng results have been taken from this repository to reflect the current state. They show that the antlr4ng runtime dominates every other JS/TS runtime by a margin of 9% (for simple input) up to 35% (for complex input), measured against the closest value for that benchmark.
+The following table shows the results of the benchmarks from the [antlr4wasm project](https://github.com/mike-lischke/antlr4wasm/tree/master/benchmarks/mysql). Only the antlr4ng results have been taken from this repository to reflect the current state. They show that the antlr4ng runtime demonstrates a performance advantage of 9% (for simple input) up to 35% (for complex input) over the next fastest JS/TS runtime in these benchmarks..
 
 |    | C++ |antlr4ng|antlr4|antlr4ts|antlr4wasm|
 |---:|---:|---:|---:|---:|---:|
@@ -163,7 +184,10 @@ The following table shows the results of the benchmarks from the [antlr4wasm pro
 |   Large Inserts (warm)|3564 ms|<ins>6024/855 (6879) ms</ins>|10539 ms|11461 ms|32425 ms|
 |Total (warm)           |3733 ms|<ins>6231/939 (7170) ms</ins>|10889 ms|11889 ms|34216 ms|
 
-Underlined entries are the shortest (not counting C++, which beats them all). For antlr4ng, the times are split between lexing and parsing. Note the high lexer execution times, caused by the large number of predicates (126) + lexer actions (40) in the MySQL lexer.
+Underlined entries represent the shortest execution times among JavaScript/TypeScript runtimes (excluding C++, which outperforms all others). For antlr4ng, the results are split between lexing and parsing times. Note the high lexer execution times, which are due to the complexity of the MySQL lexer, featuring:
+
+- 126 predicates
+- 40 lexer actions
 
 The benchmarks consist of a set of query files parsed by a MySQL parser. The MySQL grammar is one of the largest and most complex grammars you can find for ANTLR4, which I think makes it a perfect test case for parser testing.
 
@@ -175,7 +199,7 @@ The Bitrix file is a copy of the largest test file in [this repository](https://
 
 ### Lexer Speed Test
 
-Since the Java runtime tests have been ported to TypeScript there's another set of benchmarks, the lexer speed test. This set of tests was created when Unicode support landed in ANTLR4 and measures the speed of lexing different Unicode lexemes in a lexer generated from the Java grammar.
+In addition to the main benchmarks, we've included the lexer speed test set in our TypeScript implementation. This set of tests, originally part of the Java runtime benchmarks, was created when Unicode support was added to ANTLR4. It measures the speed of lexing various Unicode lexemes using a lexer generated from the Java grammar.
 
 The original Java execution times have been taken on OS X with a 4 GHz Intel Core i7 (Java VM args: `-Xms2G -Xmx8g`):
 
